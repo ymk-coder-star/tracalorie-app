@@ -1,26 +1,32 @@
 class CalorieTracker {
 	constructor() {
-		this._calorieLimit = 2000;
-		this._totalCalories = 0;
-		this._meals = [];
-		this._workouts = [];
+		this._calorieLimit = Storage.getCalorieLimit();
+		this._totalCalories = Storage.getTotalCalories();
+		this._meals = Storage.getMeals();
+		this._workouts = Storage.getWorkouts();
 		this._displayCalorieLimit();
 		this._render();
+		document.querySelector('#limit').value = this._calorieLimit;
 	}
 	//Public methods/API
 	addMeal(meal) {
 		this._meals.push(meal);
 		this._totalCalories += meal.calories;
+		Storage.updateMeals(this._meals);
+		Storage.setTotalCalories(this._totalCalories);
 		this._addEntryToDOM('meal', meal);
 		this._render();
 	}
 	addWorkout(workout) {
 		this._workouts.push(workout);
 		this._totalCalories -= workout.calories;
+		Storage.updateWorkouts(this._workouts);
+		Storage.setTotalCalories(this._totalCalories);
 		this._addEntryToDOM('workout', workout);
 		this._render();
 	}
-	removeMeal(cardId) {
+	removeMeal(card) {
+		const cardId = card.getAttribute('data-id');
 		const arrItem = this._meals.find((meal) => meal.id === cardId);
 		if (!arrItem) {
 			return;
@@ -29,10 +35,14 @@ class CalorieTracker {
 		if (confirm('Are you sure?')) {
 			this._totalCalories -= calories;
 			this._meals = this._meals.filter((meal) => meal.id !== cardId);
+			Storage.setTotalCalories(this._totalCalories);
+			Storage.updateMeals(this._meals);
+			card.remove();
 			this._render();
 		}
 	}
-	removeWorkout(cardId) {
+	removeWorkout(card) {
+		const cardId = card.getAttribute('data-id');
 		const arrItem = this._workouts.find((workout) => workout.id === cardId);
 		if (!arrItem) {
 			return;
@@ -43,24 +53,33 @@ class CalorieTracker {
 			this._workouts = this._workouts.filter(
 				(workout) => workout.id !== cardId
 			);
+			Storage.updateWorkouts(this._workouts);
+			Storage.setTotalCalories(this._totalCalories);
+			card.remove();
 			this._render();
 		}
+	}
+	loadItems() {
+		this._meals.forEach((meal) => this._addEntryToDOM('meal', meal));
+		this._workouts.forEach((workout) =>
+			this._addEntryToDOM('workout', workout)
+		);
 	}
 	reset() {
 		this._totalCalories = 0;
 		this._meals = [];
 		this._workouts = [];
+		Storage.clearAll();
 		this._render();
 	}
 	setLimit(limit) {
 		this._calorieLimit = limit;
+		Storage.setCalorieLimit(limit);
 		this._displayCalorieLimit();
 		this._render();
 	}
 	//Private methods
 	_addEntryToDOM(type, item) {
-		const nameInput = document.querySelector(`#${type}-name`);
-		const caloriesInput = document.querySelector(`#${type}-calories`);
 		const list = document.querySelector(`#${type}-items`);
 		const div = document.createElement('div');
 		div.classList.add('card', 'my-2', 'entry');
@@ -68,10 +87,10 @@ class CalorieTracker {
 		div.innerHTML = `
 			<div class="card-body">
               <div class="d-flex align-items-center justify-content-between">
-            	<h4 class="entry-name mx-1">${nameInput.value}</h4>
+            	<h4 class="entry-name mx-1">${item.name}</h4>
             	<div
             	  class="${type === 'meal' ? 'bg-primary' : 'bg-secondary'} fs-1  text-white text-center rounded-2 px-2 px-sm-5"
-            	>${+caloriesInput.value}</div>
+            	>${item.calories}</div>
             	<button class="delete btn btn-danger btn-sm mx-2">
             	  <i class="delete fa-solid fa-xmark"></i>
             	</button>
@@ -105,29 +124,26 @@ class CalorieTracker {
 		caloriesBurnedEl.innerHTML = burned;
 	}
 	_displayCaloriesRemaining() {
-		const caloriesRemainingEl = document.querySelector('#calories-remaining');
+		const container = document.querySelector('#calories-remaining-cont');
+		const caloriesRemainingEl = container.querySelector('#calories-remaining');
 		const remaining = this._calorieLimit - this._totalCalories;
 		caloriesRemainingEl.innerHTML = remaining;
-
-		const caloriesRemainingContEl = document.querySelector(
-			'#calories-remaining-cont'
-		);
 		if (remaining <= 0) {
-			caloriesRemainingContEl.classList.remove('bg-light');
-			caloriesRemainingContEl.classList.add('bg-danger');
+			container.classList.remove('bg-light');
+			container.classList.add('bg-danger');
 		} else {
-			caloriesRemainingContEl.classList.remove('bg-danger');
-			caloriesRemainingContEl.classList.add('bg-light');
+			container.classList.remove('bg-danger');
+			container.classList.add('bg-light');
 		}
 	}
 	_displayProgressBar() {
-		const progressBarEl = document.querySelector('.progress-bar');
+		const progressEl = document.querySelector('.progress-bar');
 		const progress = this._totalCalories / this._calorieLimit;
-		progressBarEl.style.width = `${Math.max(progress * 100, 0)}%`;
+		progressEl.style.width = `${Math.max(progress * 100, 0)}%`;
 		if (progress >= 1) {
-			progressBarEl.classList.add('bg-danger');
+			progressEl.classList.add('bg-danger');
 		} else {
-			progressBarEl.classList.remove('bg-danger');
+			progressEl.classList.remove('bg-danger');
 		}
 	}
 	_render() {
@@ -138,6 +154,7 @@ class CalorieTracker {
 		this._displayProgressBar();
 	}
 }
+
 class Meals {
 	constructor(name, calories) {
 		this.id = Math.random().toString(16).slice(2);
@@ -145,6 +162,7 @@ class Meals {
 		this.calories = calories;
 	}
 }
+
 class Workouts {
 	constructor(name, calories) {
 		this.id = Math.random().toString(16).slice(2);
@@ -152,9 +170,70 @@ class Workouts {
 		this.calories = calories;
 	}
 }
+
+class Storage {
+	static getCalorieLimit() {
+		let calorieLimit;
+		if (localStorage.getItem('calorieLimit') === null) {
+			calorieLimit = 2000;
+		} else {
+			calorieLimit = +localStorage.getItem('calorieLimit');
+		}
+		return calorieLimit;
+	}
+	static setCalorieLimit(limit) {
+		localStorage.setItem('calorieLimit', limit);
+	}
+	static getTotalCalories() {
+		let totalCalories;
+		if (localStorage.getItem('totalCalories') === null) {
+			totalCalories = 0;
+		} else {
+			totalCalories = +localStorage.getItem('totalCalories');
+		}
+		return totalCalories;
+	}
+	static setTotalCalories(total) {
+		localStorage.setItem('totalCalories', total);
+	}
+	static getMeals() {
+		let meals;
+		if (localStorage.getItem('meals') === null) {
+			meals = [];
+		} else {
+			meals = JSON.parse(localStorage.getItem('meals'));
+		}
+		return meals;
+	}
+	static updateMeals(mealsArr) {
+		localStorage.setItem('meals', JSON.stringify(mealsArr));
+	}
+	static getWorkouts() {
+		let workouts;
+		if (localStorage.getItem('workouts') === null) {
+			workouts = [];
+		} else {
+			workouts = JSON.parse(localStorage.getItem('workouts'));
+		}
+		return workouts;
+	}
+	static updateWorkouts(workoutsArr) {
+		localStorage.setItem('workouts', JSON.stringify(workoutsArr));
+	}
+	static clearAll() {
+		localStorage.removeItem('totalCalories');
+		localStorage.removeItem('meals');
+		localStorage.removeItem('workouts');
+	}
+}
+
 class App {
 	constructor() {
 		this._tracker = new CalorieTracker();
+		this._tracker.loadItems();
+		this._loadEventListeners();
+	}
+	_loadEventListeners() {
 		document
 			.querySelector('#meal-form')
 			.addEventListener('submit', this._newItem.bind(this, 'meal'));
@@ -179,9 +258,19 @@ class App {
 		document
 			.querySelector('#limit-form')
 			.addEventListener('submit', this._setLimit.bind(this));
+		document.querySelector('.modal').addEventListener('shown.bs.modal', () => {
+			document.querySelector('#limit').focus();
+		});
 		document
-			.querySelector('.limit-btn')
-			.addEventListener('click', this._focusLimitEl.bind(this));
+			.querySelector('#collapse-meal')
+			.addEventListener('shown.bs.collapse', () => {
+				document.querySelector('#meal-name').focus();
+			});
+		document
+			.querySelector('#collapse-workout')
+			.addEventListener('shown.bs.collapse', () => {
+				document.querySelector('#workout-name').focus();
+			});
 	}
 	_newItem(type, e) {
 		e.preventDefault();
@@ -212,13 +301,11 @@ class App {
 			return;
 		}
 		const card = e.target.closest('.card');
-		const cardId = card.getAttribute('data-id');
 		if (type === 'meal') {
-			this._tracker.removeMeal(cardId);
+			this._tracker.removeMeal(card);
 		} else if (type === 'workout') {
-			this._tracker.removeWorkout(cardId);
+			this._tracker.removeWorkout(card);
 		}
-		card.remove();
 	}
 	_filterItems(type, e) {
 		const searchTerm = e.target.value.toLowerCase();
@@ -247,21 +334,16 @@ class App {
 	_setLimit(e) {
 		e.preventDefault();
 		const modalEl = document.querySelector('#limit-modal');
-		const limitEl = modalEl.querySelector('#limit');
-		const limit = +limitEl.value;
+		const inputEl = modalEl.querySelector('#limit');
+		const limit = +inputEl.value;
 		if (!limit || limit <= 0) {
 			alert('Please enter a positive number');
 			return;
 		}
 		this._tracker.setLimit(limit);
-		limitEl.value = '';
+		inputEl.value = '';
 		const modal = bootstrap.Modal.getInstance(modalEl);
 		modal.hide();
-	}
-	_focusLimitEl() {
-		setTimeout(() => {
-			document.querySelector('#limit').focus();
-		}, 600);
 	}
 }
 
